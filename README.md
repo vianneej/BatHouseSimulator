@@ -21,6 +21,7 @@ Install Correct Unity Version
   2. Click the Install Editor button
   3. Select the Archive tab
   4. Search `6000.3.26f1`** and select Install
+
 Clone Project Locally
   1. Open Unity Hub
   2. Click the Add dropdown and Add from repository
@@ -28,6 +29,7 @@ Clone Project Locally
   4. For 'Personal Access Token' connect your GitHub account
   5. For 'Repository' select vianneej/BatHouseSimulator
   6. Select where to download the repo and click 'Add project'
+
 Version Control
   1. Open GitHub Desktop
   2. Select 'File' and click 'Add local repository...'
