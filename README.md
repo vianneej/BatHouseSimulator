@@ -20,7 +20,7 @@ Install Correct Unity Version
   1. Open Unity Hub
   2. Click the Install Editor button
   3. Select the Archive tab
-  4. Search `6000.3.26f1`** and select Install
+  4. Search `6000.3.26f1` and select Install
 
 Clone Project Locally
   1. Open Unity Hub
