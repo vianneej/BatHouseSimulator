@@ -15,8 +15,28 @@ Since we're all working on the same Unity project, please follow these rules so 
 - **Make sure you're using Unity version `6000.3.26f1`** to avoid compatibility issues.
 - **Communicate with the group** before making any major changes that might affect someone else's work.
 
-### Basic Workflow
+### Set Up
+Install Correct Unity Version
+  1. Open Unity Hub
+  2. Click the Install Editor button
+  3. Select the Archive tab
+  4. Search `6000.3.26f1`** and select Install
+Clone Project Locally
+  1. Open Unity Hub
+  2. Click the Add dropdown and Add from repository
+  3. For 'Source control provider' select GitHub
+  4. For 'Personal Access Token' connect your GitHub account
+  5. For 'Repository' select vianneej/BatHouseSimulator
+  6. Select where to download the repo and click 'Add project'
+Version Control
+  1. Open GitHub Desktop
+  2. Select 'File' and click 'Add local repository...'
+  3. Go to the folder where you downloaded the repo
+  4. Select the project folder 'BatHouseSimulator'
+  5. One Note: Before committing, save and close the Unity Editor.
+     Sometimes new changes aren't reflected in GitHub Desktop if the project isn't saved then closed first.
 
+### Basic Workflow
 1. Pull the latest `main`.
 2. Create your own branch.
 3. Make your changes in Unity.
