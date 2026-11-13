@@ -7,8 +7,12 @@ public class BatFlock : MonoBehaviour
     public GameObject batPrefab;
     public Transform spawnPoint;
     public Transform flightCenter;
-    [Range(1, 80)] public int batCount = 24;
-    public float spawnInterval = 0.18f;
+
+    [Range(1, 80)]
+    public int batCount = 40;
+
+    public float spawnInterval = 0.5f;
+    public bool continuousSpawning = true;
 
     [Header("Flight path")]
     public float radius = 12f;
@@ -25,9 +29,11 @@ public class BatFlock : MonoBehaviour
     public float separationWeight = 1.8f;
 
     [Header("Model")]
-    // Adjust this if the model flies sideways or backwards.
+    // Adjust if the model flies sideways or backwards.
     public Vector3 modelRotationOffset;
-    public Vector2 sizeVariation = new Vector2(0.85f, 1.15f);
+
+    // Multiplies the prefab's existing scale.
+    public Vector2 sizeVariation = new Vector2(0.2f, 0.4f);
 
     class Bird
     {
@@ -41,10 +47,13 @@ public class BatFlock : MonoBehaviour
     }
 
     readonly List<Bird> birds = new List<Bird>();
+
     Vector3[] nextVelocities;
     float nextSpawn;
     float clock;
     Vector3 center;
+    int recycleIndex;
+    int populationLimit;
 
     void Start()
     {
@@ -55,30 +64,43 @@ public class BatFlock : MonoBehaviour
             return;
         }
 
-        nextVelocities = new Vector3[batCount];
+        // Set the population before entering Play mode.
+        populationLimit = Mathf.Clamp(batCount, 1, 80);
+        nextVelocities = new Vector3[populationLimit];
         nextSpawn = 0f;
     }
 
     void Update()
     {
-        clock += Time.deltaTime;
-        center = flightCenter != null
-            ? flightCenter.position : transform.position;
+        float dt = Time.deltaTime;
+        clock += dt;
 
-        // Spawn individually instead of appearing all at once.
-        if (birds.Count < batCount && clock >= nextSpawn)
+        center = flightCenter != null
+            ? flightCenter.position
+            : transform.position;
+
+        // Fill the flock, then reuse existing bats for continued spawning.
+        if (clock >= nextSpawn)
         {
-            SpawnBat();
+            if (birds.Count < populationLimit)
+            {
+                SpawnBat();
+            }
+            else if (continuousSpawning && birds.Count > 0)
+            {
+                RecycleBat(birds[recycleIndex]);
+                recycleIndex = (recycleIndex + 1) % birds.Count;
+            }
+
             nextSpawn = clock + Mathf.Max(0.02f, spawnInterval);
         }
-
-        float dt = Time.deltaTime;
 
         // Calculate everyone's steering before moving anyone.
         for (int i = 0; i < birds.Count; i++)
         {
             Bird bird = birds[i];
             Vector3 position = bird.root.position;
+
             Vector3 cohesion = Vector3.zero;
             Vector3 alignment = Vector3.zero;
             Vector3 separation = Vector3.zero;
@@ -86,11 +108,14 @@ public class BatFlock : MonoBehaviour
 
             for (int j = 0; j < birds.Count; j++)
             {
-                if (i == j) continue;
+                if (i == j)
+                    continue;
 
                 Vector3 away = position - birds[j].root.position;
                 float distance = away.magnitude;
 
+                // Cohesion: stay near nearby bats.
+                // Alignment: follow their general direction.
                 if (distance < neighborDistance)
                 {
                     cohesion += birds[j].root.position;
@@ -98,6 +123,7 @@ public class BatFlock : MonoBehaviour
                     neighbors++;
                 }
 
+                // Separation: avoid crowding nearby bats.
                 if (distance < separationDistance)
                 {
                     separation += away /
@@ -105,13 +131,14 @@ public class BatFlock : MonoBehaviour
                 }
             }
 
-            // Shared moving destination, with individual lanes and phases.
+            // Moving destination with individual lanes and phases.
             float angle = clock * pathSpeed + bird.phase;
-            float r = Mathf.Max(2f, radius + bird.lane);
+            float flightRadius = Mathf.Max(2f, radius + bird.lane);
+
             Vector3 target = center + new Vector3(
-                Mathf.Cos(angle) * r,
+                Mathf.Cos(angle) * flightRadius,
                 Mathf.Sin(angle * 2f + bird.phase) * verticalVariation,
-                Mathf.Sin(angle) * r * 0.65f
+                Mathf.Sin(angle) * flightRadius * 0.65f
             );
 
             Vector3 desired = (target - position).normalized;
@@ -120,6 +147,7 @@ public class BatFlock : MonoBehaviour
             {
                 cohesion = (cohesion / neighbors - position).normalized;
                 alignment = (alignment / neighbors).normalized;
+
                 desired += cohesion * cohesionWeight;
                 desired += alignment * alignmentWeight;
             }
@@ -127,7 +155,7 @@ public class BatFlock : MonoBehaviour
             desired += Vector3.ClampMagnitude(separation, 2f)
                 * separationWeight;
 
-            // Small smooth deviations keep the flock from looking mechanical.
+            // Smooth individual deviations.
             desired += new Vector3(
                 Mathf.Sin(clock * 1.3f + bird.phase),
                 Mathf.Sin(clock * 1.7f + bird.phase * 3f),
@@ -137,38 +165,46 @@ public class BatFlock : MonoBehaviour
             if (desired.sqrMagnitude < 0.001f)
                 desired = bird.velocity.normalized;
 
-            Vector3 velocity = Vector3.Lerp(
+            nextVelocities[i] = Vector3.Lerp(
                 bird.velocity,
                 desired.normalized * bird.speed,
-                1f - Mathf.Exp(-steering * dt)
+                1f - Mathf.Exp(-Mathf.Max(0f, steering) * dt)
             );
-
-            nextVelocities[i] = velocity;
         }
 
+        // Move and bank each bat.
         for (int i = 0; i < birds.Count; i++)
         {
             Bird bird = birds[i];
             Vector3 oldDirection = bird.velocity.normalized;
+
             bird.velocity = nextVelocities[i];
             bird.root.position += bird.velocity * dt;
 
-            if (bird.velocity.sqrMagnitude < 0.001f) continue;
+            if (bird.velocity.sqrMagnitude < 0.001f)
+                continue;
 
             Vector3 direction = bird.velocity.normalized;
+
             float turn = Vector3.Dot(
-                Vector3.Cross(oldDirection, direction), Vector3.up
+                Vector3.Cross(oldDirection, direction),
+                Vector3.up
             );
 
             float targetBank = Mathf.Clamp(
-                -turn / Mathf.Max(dt, 0.001f) * 18f, -30f, 30f
+                -turn / Mathf.Max(dt, 0.001f) * 18f,
+                -30f,
+                30f
             );
 
             bird.bank = Mathf.Lerp(
-                bird.bank, targetBank, 1f - Mathf.Exp(-5f * dt)
+                bird.bank,
+                targetBank,
+                1f - Mathf.Exp(-5f * dt)
             );
 
             bird.root.rotation = Quaternion.LookRotation(direction);
+
             bird.model.localRotation =
                 Quaternion.AngleAxis(bird.bank, Vector3.forward)
                 * Quaternion.Euler(modelRotationOffset);
@@ -177,32 +213,52 @@ public class BatFlock : MonoBehaviour
 
     void SpawnBat()
     {
-        Vector3 origin = spawnPoint != null
-            ? spawnPoint.position : transform.position;
+        Transform exit = spawnPoint != null
+            ? spawnPoint
+            : transform;
 
-        GameObject root = new GameObject("Flock Bat " + (birds.Count + 1));
+        GameObject root = new GameObject(
+            "Flock Bat " + (birds.Count + 1)
+        );
+
         root.transform.SetParent(transform, true);
-        root.transform.position = origin + Random.insideUnitSphere * 0.35f;
+        root.transform.position =
+            exit.position + Random.insideUnitSphere * 0.35f;
+        root.transform.rotation = Quaternion.LookRotation(exit.forward);
 
         GameObject model = Instantiate(batPrefab, root.transform);
-        // The prefab currently stores its old scene position.
+
+        // Ignore the prefab's old scene position.
         model.transform.localPosition = Vector3.zero;
         model.transform.localRotation =
             Quaternion.Euler(modelRotationOffset);
+
         model.transform.localScale *= Random.Range(
-            sizeVariation.x, sizeVariation.y
+            sizeVariation.x,
+            sizeVariation.y
         );
 
-        // Prevent imported cameras or lights affecting the environment.
-        foreach (Camera camera in model.GetComponentsInChildren<Camera>(true))
+        // Disable imported cameras, lights, and audio listeners.
+        foreach (Camera camera in
+            model.GetComponentsInChildren<Camera>(true))
+        {
             camera.enabled = false;
-        foreach (Light light in model.GetComponentsInChildren<Light>(true))
+        }
+
+        foreach (Light light in
+            model.GetComponentsInChildren<Light>(true))
+        {
             light.enabled = false;
+        }
+
         foreach (AudioListener listener in
             model.GetComponentsInChildren<AudioListener>(true))
+        {
             listener.enabled = false;
+        }
 
         float speed = Random.Range(speedRange.x, speedRange.y);
+
         Animator animator = model.GetComponentInChildren<Animator>();
 
         if (animator != null)
@@ -210,25 +266,65 @@ public class BatFlock : MonoBehaviour
             animator.applyRootMotion = false;
             animator.speed = Random.Range(0.85f, 1.25f);
             animator.Update(0f);
-            animator.Play(0, 0, Random.value);
+
+            if (animator.runtimeAnimatorController != null &&
+                animator.layerCount > 0)
+            {
+                animator.Play(0, 0, Random.value);
+            }
         }
 
         birds.Add(new Bird
         {
             root = root.transform,
             model = model.transform,
-            velocity = transform.forward * speed,
+            velocity = exit.forward * speed,
             speed = speed,
             phase = Random.Range(-0.4f, 0.4f),
-            lane = Random.Range(-2f, 2f)
+            lane = Random.Range(-2f, 2f),
+            bank = 0f
         });
+    }
+
+    void RecycleBat(Bird bird)
+    {
+        Transform exit = spawnPoint != null
+            ? spawnPoint
+            : transform;
+
+        // Reuse the oldest bat instead of creating unlimited models.
+        bird.root.position =
+            exit.position + Random.insideUnitSphere * 0.35f;
+
+        bird.speed = Random.Range(speedRange.x, speedRange.y);
+        bird.velocity = exit.forward * bird.speed;
+        bird.phase = Random.Range(-0.4f, 0.4f);
+        bird.lane = Random.Range(-2f, 2f);
+        bird.bank = 0f;
+
+        bird.root.rotation = Quaternion.LookRotation(exit.forward);
+
+        bird.model.localRotation =
+            Quaternion.Euler(modelRotationOffset);
     }
 
     void OnDrawGizmosSelected()
     {
         Vector3 point = flightCenter != null
-            ? flightCenter.position : transform.position;
+            ? flightCenter.position
+            : transform.position;
+
         Gizmos.color = Color.cyan;
         Gizmos.DrawWireSphere(point, radius);
+
+        if (spawnPoint != null)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireSphere(spawnPoint.position, 0.35f);
+            Gizmos.DrawRay(
+                spawnPoint.position,
+                spawnPoint.forward * 3f
+            );
+        }
     }
 }
