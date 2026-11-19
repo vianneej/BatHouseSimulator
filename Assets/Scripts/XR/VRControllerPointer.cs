@@ -1,15 +1,12 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.UI;
-using UnityEngine.InputSystem.XR;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
 // One VR hand. Tracks the controller pose, draws a laser line, and sends
 // hover / press / click to world-space UI (any Canvas with a VRWorldCanvasCollider).
-// Reads the controller through the Input System, so the XR Device Simulator and a real headset both work.
+// Reads the controller through XRInputReader, so a real headset and the XR Device Simulator both work.
 [RequireComponent(typeof(LineRenderer))]
 public class VRControllerPointer : MonoBehaviour
 {
@@ -61,8 +58,7 @@ public class VRControllerPointer : MonoBehaviour
 
     private void Update()
     {
-        XRController controller = GetController();
-        if (controller == null)
+        if (!XRInputReader.TryGetHandPose(hand, out Vector3 position, out Quaternion rotation))
         {
             line.enabled = false;
             ClearHover();
@@ -71,9 +67,8 @@ public class VRControllerPointer : MonoBehaviour
 
         line.enabled = true;
 
-        // Controller poses are reported relative to the tracking origin, which is the rig.
-        transform.localPosition = controller.devicePosition.ReadValue();
-        transform.localRotation = controller.deviceRotation.ReadValue();
+        // Controller poses are reported relative to the tracking origin, which is the rig's Camera Offset.
+        transform.SetLocalPositionAndRotation(position, rotation);
 
         Ray ray = new Ray(transform.position, transform.forward);
         bool hitUI = TryFindUIHit(ray, out RaycastHit hit, out VRWorldCanvasCollider canvasHit);
@@ -88,12 +83,7 @@ public class VRControllerPointer : MonoBehaviour
         line.startColor = target != null ? hoverColor : idleColor;
         line.endColor = line.startColor;
 
-        UpdateClick(controller);
-    }
-
-    private XRController GetController()
-    {
-        return hand == XRNode.LeftHand ? XRController.leftHand : XRController.rightHand;
+        UpdateClick();
     }
 
     private bool TryFindUIHit(Ray ray, out RaycastHit uiHit, out VRWorldCanvasCollider canvasHit)
@@ -182,11 +172,10 @@ public class VRControllerPointer : MonoBehaviour
         }
     }
 
-    private void UpdateClick(XRController controller)
+    private void UpdateClick()
     {
         // Trigger pull counts as a press once it passes halfway.
-        AxisControl trigger = controller.TryGetChildControl<AxisControl>("trigger");
-        bool isPressed = trigger != null && trigger.ReadValue() > 0.5f;
+        bool isPressed = XRInputReader.GetTrigger(hand) > 0.5f;
 
         if (isPressed && !wasPressed && hovered != null)
         {

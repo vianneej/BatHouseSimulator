@@ -33,6 +33,12 @@ public class SunsetController : MonoBehaviour
     public float dayExposure = 1.3f;
     public float nightExposure = 0.25f;
 
+    [Header("Reflections")]
+    [Tooltip("Reflections come from the daytime sky and don't update on their own, so shiny " +
+             "surfaces stay bright at night unless this fades them out.")]
+    public float dayReflectionIntensity = 1f;
+    public float nightReflectionIntensity = 0.05f;
+
     private float elapsedTime = 0f;
     private Quaternion startingRotation;
     private Quaternion endingRotation;
@@ -56,10 +62,13 @@ public class SunsetController : MonoBehaviour
             UnityEngine.Rendering.AmbientMode.Flat;
 
         RenderSettings.ambientLight = dayAmbientColor;
+        RenderSettings.reflectionIntensity = dayReflectionIntensity;
 
         // Initialize the skybox.
         if (sunsetSkybox != null)
         {
+            // Work on a copy so playing the sunset doesn't overwrite SunsetSkyBox.mat on disk.
+            sunsetSkybox = new Material(sunsetSkybox);
             RenderSettings.skybox = sunsetSkybox;
 
             sunsetSkybox.SetColor("_SkyTint", daySkyColor);
@@ -126,6 +135,13 @@ public class SunsetController : MonoBehaviour
         RenderSettings.ambientLight = Color.Lerp(
             dayAmbientColor,
             nightAmbientColor,
+            smoothProgress
+        );
+
+        // Fade out reflections of the (daytime) sky so shiny materials go dark too.
+        RenderSettings.reflectionIntensity = Mathf.Lerp(
+            dayReflectionIntensity,
+            nightReflectionIntensity,
             smoothProgress
         );
 

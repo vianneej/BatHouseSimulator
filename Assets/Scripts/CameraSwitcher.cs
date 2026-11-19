@@ -33,7 +33,15 @@ public class CameraSwitcher : MonoBehaviour
     {
         for (int i = 0; i < cameras.Count; i++)
         {
-            cameras[i].enabled = (i == targetIndex);
+            bool active = i == targetIndex;
+            cameras[i].enabled = active;
+
+            // Only one AudioListener may be on at a time, so it follows the active camera.
+            AudioListener listener = cameras[i].GetComponent<AudioListener>();
+            if (listener != null)
+            {
+                listener.enabled = active;
+            }
         }
     }
 }
