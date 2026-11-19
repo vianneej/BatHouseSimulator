@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.XR;
 
 // Keyboard and mouse controls for testing VRPlayerRig in the Editor without a headset.
 // WASD walks, Q/E turns, arrow keys look around, and holding right mouse button also looks around.
@@ -25,7 +24,7 @@ public class DesktopTestInput : MonoBehaviour
 
     private void Update()
     {
-        if (IsHeadsetActive())
+        if (rig.IsHeadTracked)
         {
             return;
         }
@@ -77,11 +76,5 @@ public class DesktopTestInput : MonoBehaviour
         {
             rig.HeadCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }
-    }
-
-    // A headset or the XR Device Simulator both register an XRHMD device with the Input System.
-    private static bool IsHeadsetActive()
-    {
-        return InputSystem.GetDevice<XRHMD>() != null;
     }
 }

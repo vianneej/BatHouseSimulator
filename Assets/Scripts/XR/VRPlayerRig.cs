@@ -1,12 +1,12 @@
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.Controls;
-using UnityEngine.InputSystem.XR;
 using UnityEngine.XR;
 
-// Moves the player through the scene in VR. The head camera (set by the headset)
-// is parented under this rig, the rig is moved by the left thumbstick and turned by
-// the right thumbstick, and two VRControllerPointer children are created for the hands.
+// Moves the player through the scene in VR.
+// The head camera sits under a "Camera Offset" child of this rig, and this script copies the
+// headset's pose onto it every frame (and again right before rendering, to avoid lag).
+// Left thumbstick walks where you're looking, right thumbstick turns.
+// Two VRControllerPointer hands are created under the same offset.
 [RequireComponent(typeof(CharacterController))]
 public class VRPlayerRig : MonoBehaviour
 {
@@ -14,11 +14,18 @@ public class VRPlayerRig : MonoBehaviour
     [Tooltip("Camera driven by the headset. Leave empty to use Camera.main.")]
     public Camera headCamera;
 
+    [Header("Size")]
+    [Tooltip("Makes the player bigger relative to the world. 1 = your real height. " +
+             "1.5 = everything you see from 1.5x higher, with longer arms and steps to match.")]
+    [Range(0.5f, 3f)] public float playerScale = 1f;
+    [Tooltip("Extra eye height in meters (before scaling). Handy when playing seated.")]
+    public float extraEyeHeight = 0f;
+
     [Header("Body")]
     [Tooltip("Height of the player capsule used for collisions.")]
     public float playerHeight = 1.8f;
     public float playerRadius = 0.3f;
-    [Tooltip("Head height used when no headset is connected. A headset overrides this.")]
+    [Tooltip("Head height used when no headset is connected, or when the headset doesn't report floor height.")]
     public float eyeHeight = 1.6f;
     [Tooltip("On start, move the rig down onto the ground below it.")]
     public bool snapToGroundOnStart = true;
@@ -37,7 +44,14 @@ public class VRPlayerRig : MonoBehaviour
     [Header("Input")]
     [Range(0f, 0.5f)] public float stickDeadzone = 0.15f;
 
+    [Header("Debug")]
+    [Tooltip("Every 2 seconds, log what the headset and sticks report to the Console.")]
+    public bool logTrackingDebug = false;
+
     public Camera HeadCamera => headCamera;
+
+    // True while a headset (or the XR Device Simulator) is driving the camera.
+    public bool IsHeadTracked { get; private set; }
 
     public VRControllerPointer LeftPointer { get; private set; }
     public VRControllerPointer RightPointer { get; private set; }
@@ -45,9 +59,81 @@ public class VRPlayerRig : MonoBehaviour
     private CharacterController controller;
     private float verticalVelocity;
     private bool snapArmed = true;
+    private Transform cameraOffset;
+    private bool trackingOriginResolved;
+    private float nextDebugLogTime;
+    private readonly List<XRInputSubsystem> inputSubsystems = new List<XRInputSubsystem>();
+
+    // View following (used by CameraSwitcher in VR).
+    private Transform followTarget;
+    private Vector3 savedPosition;
+    private Quaternion savedRotation;
+
+    // The view the player is currently placed at, or null when walking around normally.
+    public Transform FollowTarget => followTarget;
+
+    // Puts the player's head at `anchor` (for example a fixed camera position) and keeps it there.
+    // Walking is paused; turning with the stick still works. Call StopFollowing to go back.
+    public void FollowView(Transform anchor)
+    {
+        if (anchor == null)
+        {
+            StopFollowing();
+            return;
+        }
+
+        if (followTarget == null)
+        {
+            savedPosition = transform.position;
+            savedRotation = transform.rotation;
+        }
+
+        followTarget = anchor;
+        controller.enabled = false; // so the capsule doesn't fight the teleport
+
+        // Face the way the view camera faces (yaw only, so the horizon stays level).
+        if (headCamera != null)
+        {
+            float headYaw = headCamera.transform.eulerAngles.y;
+            float targetYaw = anchor.eulerAngles.y;
+            transform.Rotate(0f, Mathf.DeltaAngle(headYaw, targetYaw), 0f, Space.World);
+        }
+        SnapHeadToFollowTarget();
+    }
+
+    // Returns the player to where they were standing before FollowView.
+    public void StopFollowing()
+    {
+        if (followTarget == null)
+        {
+            return;
+        }
+
+        followTarget = null;
+        transform.SetPositionAndRotation(savedPosition, savedRotation);
+        controller.enabled = true;
+        verticalVelocity = 0f;
+    }
+
+    private void LateUpdate()
+    {
+        SnapHeadToFollowTarget();
+    }
+
+    private void SnapHeadToFollowTarget()
+    {
+        if (followTarget == null || headCamera == null)
+        {
+            return;
+        }
+        transform.position += followTarget.position - headCamera.transform.position;
+    }
 
     private void Awake()
     {
+        // Scaling the whole rig scales head height, arm reach and the collision capsule together.
+        transform.localScale = Vector3.one * playerScale;
+
         controller = GetComponent<CharacterController>();
         controller.height = playerHeight;
         controller.radius = playerRadius;
@@ -58,12 +144,15 @@ public class VRPlayerRig : MonoBehaviour
             headCamera = Camera.main;
         }
 
+        // Head and hands share one parent, so their tracked poses line up.
+        cameraOffset = new GameObject("Camera Offset").transform;
+        cameraOffset.SetParent(transform, false);
+        cameraOffset.localPosition = new Vector3(0f, eyeHeight + extraEyeHeight, 0f);
+
         if (headCamera != null)
         {
-            // Parent the camera under the rig so the rig moves the viewer.
-            // Tracked head pose is applied relative to this local origin.
-            headCamera.transform.SetParent(transform, false);
-            headCamera.transform.localPosition = new Vector3(0f, eyeHeight, 0f);
+            headCamera.transform.SetParent(cameraOffset, false);
+            headCamera.transform.localPosition = Vector3.zero;
             headCamera.transform.localRotation = Quaternion.identity;
         }
         else
@@ -75,6 +164,16 @@ public class VRPlayerRig : MonoBehaviour
 
         LeftPointer = CreatePointer("Left Controller", XRNode.LeftHand);
         RightPointer = CreatePointer("Right Controller", XRNode.RightHand);
+    }
+
+    private void OnEnable()
+    {
+        Application.onBeforeRender += ApplyHeadPose;
+    }
+
+    private void OnDisable()
+    {
+        Application.onBeforeRender -= ApplyHeadPose;
     }
 
     private void Start()
@@ -123,39 +222,95 @@ public class VRPlayerRig : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
+        UpdateTrackingOrigin();
+        ApplyHeadPose();
+
         Vector2 moveInput = ReadStick(XRNode.LeftHand);
         Vector2 turnInput = ReadStick(XRNode.RightHand);
 
         Turn(turnInput, dt);
         Walk(moveInput, dt);
-        ApplySimulatedHeadPose();
+
+        LogTrackingDebug(moveInput, turnInput);
     }
 
-    // With no XR display running (stereoEnabled is false), the camera isn't driven by a headset.
-    // Copy the XR Device Simulator's head pose onto it so the view follows the simulated head.
-    // On a real headset stereoEnabled is true and the XR plugin drives the camera itself.
-    private void ApplySimulatedHeadPose()
+    // Copies the headset pose onto the camera. With no headset, leaves the camera alone
+    // so DesktopTestInput's mouse look works.
+    private void ApplyHeadPose()
     {
-        if (headCamera == null || headCamera.stereoEnabled)
+        if (headCamera == null)
         {
             return;
         }
 
-        XRHMD hmd = InputSystem.GetDevice<XRHMD>();
-        if (hmd == null)
+        if (XRInputReader.TryGetHeadPose(out Vector3 position, out Quaternion rotation))
+        {
+            IsHeadTracked = true;
+            headCamera.transform.SetLocalPositionAndRotation(position, rotation);
+        }
+        else
+        {
+            IsHeadTracked = false;
+        }
+    }
+
+    // A real headset reports head height above the floor when the tracking origin is Floor,
+    // so the offset drops to 0. With Device origin (or the simulator, which starts at floor
+    // level) the offset stays at eyeHeight. Runs until the XR input subsystem is up.
+    private void UpdateTrackingOrigin()
+    {
+        if (trackingOriginResolved)
         {
             return;
         }
 
-        // The simulator's head starts at floor level, so lift it to eye height.
-        headCamera.transform.localPosition = hmd.centerEyePosition.ReadValue() + Vector3.up * eyeHeight;
-        headCamera.transform.localRotation = hmd.centerEyeRotation.ReadValue();
+        SubsystemManager.GetSubsystems(inputSubsystems);
+        foreach (XRInputSubsystem subsystem in inputSubsystems)
+        {
+            if (!subsystem.running)
+            {
+                continue;
+            }
+
+            bool floor = subsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor)
+                         || subsystem.GetTrackingOriginMode() == TrackingOriginModeFlags.Floor;
+            cameraOffset.localPosition = new Vector3(0f, (floor ? 0f : eyeHeight) + extraEyeHeight, 0f);
+            trackingOriginResolved = true;
+            Debug.Log("VRPlayerRig: tracking origin is " + (floor ? "Floor" : "Device") +
+                      ", camera offset " + cameraOffset.localPosition.y + " m.");
+            return;
+        }
+    }
+
+    private void LogTrackingDebug(Vector2 moveInput, Vector2 turnInput)
+    {
+        if (!logTrackingDebug || Time.unscaledTime < nextDebugLogTime)
+        {
+            return;
+        }
+        nextDebugLogTime = Time.unscaledTime + 2f;
+
+        string cam = headCamera == null
+            ? "none"
+            : headCamera.name + (headCamera.enabled ? "" : " (DISABLED)") + (headCamera.stereoEnabled ? ", stereo" : ", not stereo");
+        Debug.Log("VRPlayerRig debug | head: " + XRInputReader.LastHeadSource +
+                  " | head rot: " + (headCamera != null ? headCamera.transform.localEulerAngles.ToString("F0") : "-") +
+                  " | left hand: " + XRInputReader.IsHandConnected(XRNode.LeftHand) +
+                  " stick " + XRInputReader.GetStick(XRNode.LeftHand).ToString("F2") +
+                  " | right hand: " + XRInputReader.IsHandConnected(XRNode.RightHand) +
+                  " stick " + XRInputReader.GetStick(XRNode.RightHand).ToString("F2") +
+                  " | camera: " + cam +
+                  " | XR device active: " + XRSettings.isDeviceActive + " (" + XRSettings.loadedDeviceName + ")");
     }
 
     // Public so other input sources (for example DesktopTestInput) can drive the rig.
     // Walk: input.x = strafe right/left, input.y = forward/back, each in -1..1.
     public void Walk(Vector2 input, float dt)
     {
+        if (followTarget != null)
+        {
+            return; // standing at a fixed view
+        }
         UpdateWalking(input, dt);
     }
 
@@ -174,7 +329,7 @@ public class VRPlayerRig : MonoBehaviour
     private VRControllerPointer CreatePointer(string objectName, XRNode hand)
     {
         var go = new GameObject(objectName);
-        go.transform.SetParent(transform, false);
+        go.transform.SetParent(cameraOffset, false);
         var pointer = go.AddComponent<VRControllerPointer>();
         pointer.hand = hand;
         return pointer;
@@ -193,7 +348,7 @@ public class VRPlayerRig : MonoBehaviour
         forward.Normalize();
         Vector3 right = Vector3.Cross(Vector3.up, forward);
 
-        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed;
+        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed * playerScale;
 
         if (controller.isGrounded && verticalVelocity < 0f)
         {
@@ -239,20 +394,7 @@ public class VRPlayerRig : MonoBehaviour
 
     private Vector2 ReadStick(XRNode node)
     {
-        // Read through the Input System so the XR Device Simulator and a real headset both work.
-        XRController controller = node == XRNode.LeftHand ? XRController.leftHand : XRController.rightHand;
-        if (controller == null)
-        {
-            return Vector2.zero;
-        }
-
-        Vector2Control stick = controller.TryGetChildControl<Vector2Control>("primary2DAxis");
-        if (stick == null)
-        {
-            return Vector2.zero;
-        }
-
-        Vector2 axis = stick.ReadValue();
+        Vector2 axis = XRInputReader.GetStick(node);
         return axis.magnitude < stickDeadzone ? Vector2.zero : axis;
     }
 }
