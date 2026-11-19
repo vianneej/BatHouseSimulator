@@ -14,6 +14,13 @@ public class VRPlayerRig : MonoBehaviour
     [Tooltip("Camera driven by the headset. Leave empty to use Camera.main.")]
     public Camera headCamera;
 
+    [Header("Size")]
+    [Tooltip("Makes the player bigger relative to the world. 1 = your real height. " +
+             "1.5 = everything you see from 1.5x higher, with longer arms and steps to match.")]
+    [Range(0.5f, 3f)] public float playerScale = 1f;
+    [Tooltip("Extra eye height in meters (before scaling). Handy when playing seated.")]
+    public float extraEyeHeight = 0f;
+
     [Header("Body")]
     [Tooltip("Height of the player capsule used for collisions.")]
     public float playerHeight = 1.8f;
@@ -39,7 +46,7 @@ public class VRPlayerRig : MonoBehaviour
 
     [Header("Debug")]
     [Tooltip("Every 2 seconds, log what the headset and sticks report to the Console.")]
-    public bool logTrackingDebug = true;
+    public bool logTrackingDebug = false;
 
     public Camera HeadCamera => headCamera;
 
@@ -57,8 +64,76 @@ public class VRPlayerRig : MonoBehaviour
     private float nextDebugLogTime;
     private readonly List<XRInputSubsystem> inputSubsystems = new List<XRInputSubsystem>();
 
+    // View following (used by CameraSwitcher in VR).
+    private Transform followTarget;
+    private Vector3 savedPosition;
+    private Quaternion savedRotation;
+
+    // The view the player is currently placed at, or null when walking around normally.
+    public Transform FollowTarget => followTarget;
+
+    // Puts the player's head at `anchor` (for example a fixed camera position) and keeps it there.
+    // Walking is paused; turning with the stick still works. Call StopFollowing to go back.
+    public void FollowView(Transform anchor)
+    {
+        if (anchor == null)
+        {
+            StopFollowing();
+            return;
+        }
+
+        if (followTarget == null)
+        {
+            savedPosition = transform.position;
+            savedRotation = transform.rotation;
+        }
+
+        followTarget = anchor;
+        controller.enabled = false; // so the capsule doesn't fight the teleport
+
+        // Face the way the view camera faces (yaw only, so the horizon stays level).
+        if (headCamera != null)
+        {
+            float headYaw = headCamera.transform.eulerAngles.y;
+            float targetYaw = anchor.eulerAngles.y;
+            transform.Rotate(0f, Mathf.DeltaAngle(headYaw, targetYaw), 0f, Space.World);
+        }
+        SnapHeadToFollowTarget();
+    }
+
+    // Returns the player to where they were standing before FollowView.
+    public void StopFollowing()
+    {
+        if (followTarget == null)
+        {
+            return;
+        }
+
+        followTarget = null;
+        transform.SetPositionAndRotation(savedPosition, savedRotation);
+        controller.enabled = true;
+        verticalVelocity = 0f;
+    }
+
+    private void LateUpdate()
+    {
+        SnapHeadToFollowTarget();
+    }
+
+    private void SnapHeadToFollowTarget()
+    {
+        if (followTarget == null || headCamera == null)
+        {
+            return;
+        }
+        transform.position += followTarget.position - headCamera.transform.position;
+    }
+
     private void Awake()
     {
+        // Scaling the whole rig scales head height, arm reach and the collision capsule together.
+        transform.localScale = Vector3.one * playerScale;
+
         controller = GetComponent<CharacterController>();
         controller.height = playerHeight;
         controller.radius = playerRadius;
@@ -72,7 +147,7 @@ public class VRPlayerRig : MonoBehaviour
         // Head and hands share one parent, so their tracked poses line up.
         cameraOffset = new GameObject("Camera Offset").transform;
         cameraOffset.SetParent(transform, false);
-        cameraOffset.localPosition = new Vector3(0f, eyeHeight, 0f);
+        cameraOffset.localPosition = new Vector3(0f, eyeHeight + extraEyeHeight, 0f);
 
         if (headCamera != null)
         {
@@ -199,7 +274,7 @@ public class VRPlayerRig : MonoBehaviour
 
             bool floor = subsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor)
                          || subsystem.GetTrackingOriginMode() == TrackingOriginModeFlags.Floor;
-            cameraOffset.localPosition = new Vector3(0f, floor ? 0f : eyeHeight, 0f);
+            cameraOffset.localPosition = new Vector3(0f, (floor ? 0f : eyeHeight) + extraEyeHeight, 0f);
             trackingOriginResolved = true;
             Debug.Log("VRPlayerRig: tracking origin is " + (floor ? "Floor" : "Device") +
                       ", camera offset " + cameraOffset.localPosition.y + " m.");
@@ -232,6 +307,10 @@ public class VRPlayerRig : MonoBehaviour
     // Walk: input.x = strafe right/left, input.y = forward/back, each in -1..1.
     public void Walk(Vector2 input, float dt)
     {
+        if (followTarget != null)
+        {
+            return; // standing at a fixed view
+        }
         UpdateWalking(input, dt);
     }
 
@@ -269,7 +348,7 @@ public class VRPlayerRig : MonoBehaviour
         forward.Normalize();
         Vector3 right = Vector3.Cross(Vector3.up, forward);
 
-        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed;
+        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed * playerScale;
 
         if (controller.isGrounded && verticalVelocity < 0f)
         {

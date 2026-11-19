@@ -115,6 +115,34 @@ public static class XRInputReader
         return trigger != null ? trigger.ReadValue() : 0f;
     }
 
+    public enum Button { Primary, Secondary, Menu }
+
+    // A/X = Primary, B/Y = Secondary, Menu = the menu/start button (left controller on Quest).
+    public static bool GetButton(XRNode hand, Button button)
+    {
+        InputFeatureUsage<bool> usage =
+            button == Button.Primary ? UnityEngine.XR.CommonUsages.primaryButton :
+            button == Button.Secondary ? UnityEngine.XR.CommonUsages.secondaryButton :
+            UnityEngine.XR.CommonUsages.menuButton;
+
+        UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(hand);
+        if (device.isValid && device.TryGetFeatureValue(usage, out bool pressed))
+        {
+            return pressed;
+        }
+
+        XRController controller = GetInputSystemController(hand);
+        if (controller == null)
+        {
+            return false;
+        }
+        string controlName =
+            button == Button.Primary ? "primaryButton" :
+            button == Button.Secondary ? "secondaryButton" : "menu";
+        ButtonControl control = controller.TryGetChildControl<ButtonControl>(controlName);
+        return control != null && control.isPressed;
+    }
+
     public static bool IsHandConnected(XRNode hand)
     {
         return InputDevices.GetDeviceAtXRNode(hand).isValid || GetInputSystemController(hand) != null;

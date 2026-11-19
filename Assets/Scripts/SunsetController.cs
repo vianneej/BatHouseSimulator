@@ -39,6 +39,34 @@ public class SunsetController : MonoBehaviour
     public float dayReflectionIntensity = 1f;
     public float nightReflectionIntensity = 0.05f;
 
+    [Header("Distance Fog")]
+    [Tooltip("Fades far-away trees and terrain into the fog color, so distant things look hazy by day and dark at night.")]
+    public bool useFog = true;
+    public Color dayFogColor = new Color(0.62f, 0.68f, 0.75f);
+    public Color sunsetFogColor = new Color(0.55f, 0.38f, 0.32f);
+    public Color nightFogColor = new Color(0.025f, 0.03f, 0.06f);
+    [Tooltip("Higher = thicker fog. 0.0025 leaves things ~65% visible at 250 m.")]
+    public float dayFogDensity = 0.0025f;
+    [Tooltip("Thicker at night so the treeline sinks into darkness past ~150 m.")]
+    public float nightFogDensity = 0.006f;
+
+    [Header("Clock (shown by TimeOfDayDisplay)")]
+    [Tooltip("Clock time when the scene starts, in hours. 17.5 = 5:30 PM.")]
+    public float startClockHour = 17.5f;
+    [Tooltip("Clock time when the sunset finishes, in hours. 21 = 9:00 PM.")]
+    public float endClockHour = 21f;
+
+    // Current in-game time in hours (e.g. 18.75 = 6:45 PM). The clock runs from the start of the
+    // scene to the end of the sunset, then stops at endClockHour.
+    public float CurrentClockHour
+    {
+        get
+        {
+            float total = startDelay + Mathf.Max(0.01f, sunsetDuration);
+            return Mathf.Lerp(startClockHour, endClockHour, Mathf.Clamp01(elapsedTime / total));
+        }
+    }
+
     private float elapsedTime = 0f;
     private Quaternion startingRotation;
     private Quaternion endingRotation;
@@ -63,6 +91,14 @@ public class SunsetController : MonoBehaviour
 
         RenderSettings.ambientLight = dayAmbientColor;
         RenderSettings.reflectionIntensity = dayReflectionIntensity;
+
+        RenderSettings.fog = useFog;
+        if (useFog)
+        {
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = dayFogColor;
+            RenderSettings.fogDensity = dayFogDensity;
+        }
 
         // Initialize the skybox.
         if (sunsetSkybox != null)
@@ -137,6 +173,15 @@ public class SunsetController : MonoBehaviour
             nightAmbientColor,
             smoothProgress
         );
+
+        // Fog: day haze -> warm sunset haze -> dark night, getting thicker as it gets dark.
+        if (useFog)
+        {
+            RenderSettings.fogColor = smoothProgress < 0.5f
+                ? Color.Lerp(dayFogColor, sunsetFogColor, smoothProgress * 2f)
+                : Color.Lerp(sunsetFogColor, nightFogColor, (smoothProgress - 0.5f) * 2f);
+            RenderSettings.fogDensity = Mathf.Lerp(dayFogDensity, nightFogDensity, smoothProgress);
+        }
 
         // Fade out reflections of the (daytime) sky so shiny materials go dark too.
         RenderSettings.reflectionIntensity = Mathf.Lerp(

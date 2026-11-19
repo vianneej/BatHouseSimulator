@@ -103,7 +103,13 @@ public class VRControllerPointer : MonoBehaviour
         bool found = false;
         foreach (RaycastHit h in hits)
         {
-            if (h.collider.transform.IsChildOf(transform.root))
+            // Skip this hand itself (and a menu attached to it), and the player's body,
+            // but still allow menus attached to the player, like the wrist menu on the other hand.
+            if (h.collider.transform.IsChildOf(transform))
+            {
+                continue;
+            }
+            if (h.collider.transform.IsChildOf(transform.root) && h.collider.GetComponent<VRWorldCanvasCollider>() == null)
             {
                 continue;
             }
