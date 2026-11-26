@@ -1,5 +1,6 @@
 
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class SunsetController : MonoBehaviour
 {
@@ -67,6 +68,43 @@ public class SunsetController : MonoBehaviour
         }
     }
 
+    [Header("Cycle speed (change while playing)")]
+    [Tooltip("1 = the normal speed set by Sunset Duration. 0.25 = four times slower, 2 = twice as fast.")]
+    [Range(0.05f, 4f)] public float cycleSpeed = 1f;
+    [Tooltip("Keyboard key that steps through the speeds below. Hold Shift to step the other way.")]
+    public Key speedKey = Key.T;
+
+    // The speeds the key and the wrist buttons step through.
+    public static readonly float[] SpeedPresets = { 0.05f, 0.1f, 0.25f, 0.5f, 1f, 2f, 4f };
+
+    // Fires with the new speed whenever it changes, so the UI can update.
+    public event System.Action<float> CycleSpeedChanged;
+
+    public void SetCycleSpeed(float speed)
+    {
+        cycleSpeed = Mathf.Clamp(speed, SpeedPresets[0], SpeedPresets[SpeedPresets.Length - 1]);
+        CycleSpeedChanged?.Invoke(cycleSpeed);
+    }
+
+    // Steps to the next faster (+1) or slower (-1) preset. Wraps around at either end only when `wrap` is true.
+    public void StepCycleSpeed(int direction, bool wrap = false)
+    {
+        int index = NearestPresetIndex(cycleSpeed) + direction;
+        int count = SpeedPresets.Length;
+        index = wrap ? (index % count + count) % count : Mathf.Clamp(index, 0, count - 1);
+        SetCycleSpeed(SpeedPresets[index]);
+    }
+
+    private static int NearestPresetIndex(float speed)
+    {
+        int best = 0;
+        for (int i = 1; i < SpeedPresets.Length; i++)
+        {
+            if (Mathf.Abs(SpeedPresets[i] - speed) < Mathf.Abs(SpeedPresets[best] - speed)) best = i;
+        }
+        return best;
+    }
+
     private float elapsedTime = 0f;
     private Quaternion startingRotation;
     private Quaternion endingRotation;
@@ -114,7 +152,16 @@ public class SunsetController : MonoBehaviour
 
     void Update()
     {
-        elapsedTime += Time.deltaTime;
+        // T (or your Speed Key) steps through the speeds; Shift + T goes back.
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && keyboard[speedKey].wasPressedThisFrame)
+        {
+            bool shift = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+            StepCycleSpeed(shift ? -1 : 1, true);
+        }
+
+        // Everything that depends on elapsedTime (sun, sky, fog, clock, bats) follows this one number.
+        elapsedTime += Time.deltaTime * cycleSpeed;
 
         // Wait before starting the sunset.
         if (elapsedTime < startDelay)

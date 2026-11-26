@@ -46,6 +46,10 @@ public class TimeOfDayDisplay : MonoBehaviour
     private void Update()
     {
         string text = Format(sunset.CurrentClockHour);
+        if (!Mathf.Approximately(sunset.cycleSpeed, 1f))
+        {
+            text += "  x" + sunset.cycleSpeed.ToString("0.##");
+        }
         bool vr = XRSettings.isDeviceActive && (rig == null || rig.IsHeadTracked);
 
         if (vrText != null)
@@ -81,14 +85,14 @@ public class TimeOfDayDisplay : MonoBehaviour
 
     private void BuildVRDisplay(Transform head)
     {
-        Canvas canvas = VRUIBuilder.CreateWorldCanvas("Time Of Day (VR)", head, 220f, 70f, vrMetersPerPixel);
+        Canvas canvas = VRUIBuilder.CreateWorldCanvas("Time Of Day (VR)", head, 300f, 70f, vrMetersPerPixel);
         vrCanvas = canvas;
         canvas.transform.localPosition = vrOffset;
         canvas.transform.localRotation = Quaternion.identity;
         canvas.sortingOrder = 100;
 
         VRUIBuilder.CreatePanel(canvas.transform, new Color(0f, 0f, 0f, 0.45f));
-        vrText = VRUIBuilder.CreateText(canvas.transform, "", 40, TextAnchor.MiddleCenter, Color.white);
+        vrText = VRUIBuilder.CreateText(canvas.transform, "", 34, TextAnchor.MiddleCenter, Color.white);
     }
 
     private void BuildScreenDisplay()
@@ -109,9 +113,9 @@ public class TimeOfDayDisplay : MonoBehaviour
         var rect = (RectTransform)box.transform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0f);
         rect.anchoredPosition = new Vector2(-24f, 24f);
-        rect.sizeDelta = new Vector2(200f, 64f);
+        rect.sizeDelta = new Vector2(280f, 64f);
 
         VRUIBuilder.CreatePanel(box.transform, new Color(0f, 0f, 0f, 0.45f));
-        screenText = VRUIBuilder.CreateText(box.transform, "", 36, TextAnchor.MiddleCenter, Color.white);
+        screenText = VRUIBuilder.CreateText(box.transform, "", 32, TextAnchor.MiddleCenter, Color.white);
     }
 }

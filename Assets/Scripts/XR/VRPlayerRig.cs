@@ -32,6 +32,10 @@ public class VRPlayerRig : MonoBehaviour
 
     [Header("Walking (left thumbstick)")]
     public float walkSpeed = 2.0f;
+    [Tooltip("Double-tap forward (left thumbstick or W) and hold to walk this many times faster.")]
+    public float sprintMultiplier = 2f;
+    [Tooltip("Longest gap, in seconds, between the two taps.")]
+    public float doubleTapWindow = 0.35f;
     public float gravity = -9.81f;
 
     [Header("Turning (right thumbstick)")]
@@ -60,6 +64,8 @@ public class VRPlayerRig : MonoBehaviour
     private float verticalVelocity;
     private bool snapArmed = true;
     private Transform cameraOffset;
+    private readonly DoubleTap stickTap = new DoubleTap();
+    private readonly DoubleTap keyboardTap = new DoubleTap();
     private bool trackingOriginResolved;
     private float nextDebugLogTime;
     private readonly List<XRInputSubsystem> inputSubsystems = new List<XRInputSubsystem>();
@@ -229,7 +235,7 @@ public class VRPlayerRig : MonoBehaviour
         Vector2 turnInput = ReadStick(XRNode.RightHand);
 
         Turn(turnInput, dt);
-        Walk(moveInput, dt);
+        WalkWithSprint(moveInput, dt, stickTap);
 
         LogTrackingDebug(moveInput, turnInput);
     }
@@ -307,11 +313,47 @@ public class VRPlayerRig : MonoBehaviour
     // Walk: input.x = strafe right/left, input.y = forward/back, each in -1..1.
     public void Walk(Vector2 input, float dt)
     {
+        WalkWithSprint(input, dt, keyboardTap);
+    }
+
+    // Tap forward twice quickly and keep holding it on the second tap to sprint. Each input source
+    // (thumbstick, keyboard) has its own detector so they can't confuse each other.
+    private void WalkWithSprint(Vector2 input, float dt, DoubleTap tap)
+    {
+        bool sprinting = tap.Update(input.y, Time.unscaledTime, doubleTapWindow);
+
         if (followTarget != null)
         {
             return; // standing at a fixed view
         }
-        UpdateWalking(input, dt);
+        UpdateWalking(input, dt, sprinting ? sprintMultiplier : 1f);
+    }
+
+    // Spots "forward, let go, forward again" within a short time. Sprinting lasts until forward is released.
+    private class DoubleTap
+    {
+        private bool down;
+        private bool sprinting;
+        private float lastPressTime = -100f;
+
+        public bool Update(float forward, float now, float window)
+        {
+            if (!down && forward > 0.7f)
+            {
+                down = true;
+                if (now - lastPressTime <= window)
+                {
+                    sprinting = true;
+                }
+                lastPressTime = now;
+            }
+            else if (down && forward < 0.3f)
+            {
+                down = false;
+                sprinting = false;
+            }
+            return sprinting;
+        }
     }
 
     // Turn: input.x = turn right/left, in -1..1. Snap or smooth depends on snapTurn.
@@ -335,7 +377,7 @@ public class VRPlayerRig : MonoBehaviour
         return pointer;
     }
 
-    private void UpdateWalking(Vector2 input, float dt)
+    private void UpdateWalking(Vector2 input, float dt, float speedMultiplier)
     {
         // Walk in the direction the player is looking, flattened onto the floor.
         Vector3 forward = headCamera != null ? headCamera.transform.forward : transform.forward;
@@ -348,7 +390,7 @@ public class VRPlayerRig : MonoBehaviour
         forward.Normalize();
         Vector3 right = Vector3.Cross(Vector3.up, forward);
 
-        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed * playerScale;
+        Vector3 horizontal = (forward * input.y + right * input.x) * walkSpeed * playerScale * speedMultiplier;
 
         if (controller.isGrounded && verticalVelocity < 0f)
         {
