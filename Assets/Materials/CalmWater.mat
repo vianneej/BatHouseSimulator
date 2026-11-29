@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CalmWater
+  m_Shader: {fileID: 4800000, guid: 7c3a91e05b2f4d68a1d0e4f7b9c26a35, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BodyLight: 0.8
+    - _CrestAmount: 0.05
+    - _DepthDistance: 60
+    - _GlowStrength: 0.5
+    - _FresnelPower: 4
+    - _ReflectionStrength: 1
+    - _Roughness: 0.08
+    - _RippleFade: 160
+    - _RippleScale: 0.3
+    - _RippleSpeed: 0.25
+    - _RippleStrength: 0.06
+    - _SunGlint: 1
+    - _SunSharpness: 150
+    m_Colors:
+    - _CrestColor: {r: 0.7, g: 0.85, b: 0.9, a: 1}
+    - _GlowColor: {r: 0.12, g: 0.42, b: 0.55, a: 1}
+    - _DeepColor: {r: 0.015, g: 0.05, b: 0.1, a: 1}
+    - _ReflectionTint: {r: 0.85, g: 0.92, b: 1, a: 1}
+    - _ShallowColor: {r: 0.1, g: 0.28, b: 0.3, a: 1}
+  m_BuildTextureStacks: []
